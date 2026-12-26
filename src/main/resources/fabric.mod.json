@@ -1,6 +1,24 @@
 {
   "schemaVersion": 1,
   "id": "silenthud",
+  "version": "1.0.0",
+  "name": "SilentHUD",
+  "entrypoints": {
+    "client": [
+      "com.example.client.ExampleModClient",
+      "com.example.client.CombatRecorderMod"
+    ]
+  },
+  "environment": "client",
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~1.21.11",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}{
+  "schemaVersion": 1,
+  "id": "silenthud",
   "version": "${version}",
   "name": "SilentHUD",
   "entrypoints": {
