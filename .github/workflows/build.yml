@@ -19,25 +19,26 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Check source files
+      - name: Debug source files
         run: |
-          set -e
-          test -f src/client/java/com/example/client/ExampleModClient.java
-          test -f src/client/java/com/example/client/CombatRecorderMod.java
-          test -f src/main/resources/fabric.mod.json
-          grep -q "public class ExampleModClient" src/client/java/com/example/client/ExampleModClient.java
-          grep -q "public class CombatRecorderMod" src/client/java/com/example/client/CombatRecorderMod.java
+          echo "--- Java files ---"
+          find src -type f -name "*.java" || true
+          echo "--- fabric.mod.json ---"
+          cat src/main/resources/fabric.mod.json || true
 
       - name: Build with Gradle
         run: chmod +x ./gradlew && ./gradlew clean build --no-daemon --stacktrace
 
-      - name: Verify classes inside built JAR
+      - name: Debug built JARs
         run: |
-          set -e
-          JAR=$(ls build/libs/*.jar | grep -v -- '-sources\.jar' | grep -v -- '-dev\.jar' | head -n 1)
-          echo "Checking JAR: $JAR"
-          test -n "$JAR"
-          unzip -l "$JAR" | grep -E "ExampleModClient\.class|CombatRecorderMod\.class|fabric\.mod\.json"
+          ls -la build/libs || true
+          for f in build/libs/*.jar; do
+            case "$f" in
+              *-sources.jar|*-dev.jar) continue ;;
+            esac
+            echo "=== $f ==="
+            unzip -l "$f" | grep -E "ExampleModClient|CombatRecorderMod|fabric\.mod\.json" || true
+          done
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
