@@ -1,19 +1,19 @@
 package com.example.client;
 
-import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
 import net.fabricmc.loader.api.FabricLoader;
-import net.minecraft.client.KeyMapping;
-import net.minecraft.client.Minecraft;
-import net.minecraft.network.chat.Component;
-import net.minecraft.util.Mth;
-import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.phys.EntityHitResult;
-import net.minecraft.world.phys.HitResult;
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.option.KeyBinding;
+import net.minecraft.client.util.InputUtil;
+import net.minecraft.entity.Entity;
+import net.minecraft.entity.LivingEntity;
+import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.hit.EntityHitResult;
+import net.minecraft.hit.HitResult;
+import net.minecraft.text.Text;
+import net.minecraft.util.math.MathHelper;
 import org.lwjgl.glfw.GLFW;
 
 import java.io.BufferedWriter;
@@ -27,7 +27,7 @@ import java.util.List;
 import java.util.Locale;
 
 public class CombatRecorderMod implements ClientModInitializer {
-    private static KeyMapping recordKey;
+    private static KeyBinding recordKey;
     private static boolean wasDown;
     private static boolean recording;
     private static long tickCounter;
@@ -40,26 +40,26 @@ public class CombatRecorderMod implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
-        recordKey = KeyBindingHelper.registerKeyBinding(new KeyMapping(
+        recordKey = KeyBindingHelper.registerKeyBinding(new KeyBinding(
                 "key.silenthud.record_combat",
-                InputConstants.Type.KEYSYM,
+                InputUtil.Type.KEYSYM,
                 GLFW.GLFW_KEY_F8,
-                KeyMapping.Category.MISC
+                KeyBinding.Category.MISC
         ));
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (recordKey != null) {
-                boolean down = recordKey.isDown();
+                boolean down = recordKey.isPressed();
                 if (down && !wasDown) {
                     toggleRecording(client);
                 }
                 wasDown = down;
-                while (recordKey.consumeClick()) {
+                while (recordKey.wasPressed()) {
                     // drain queue
                 }
             }
 
-            if (!recording || client.player == null || client.level == null) {
+            if (!recording || client.player == null || client.world == null) {
                 return;
             }
 
@@ -67,7 +67,7 @@ public class CombatRecorderMod implements ClientModInitializer {
         });
     }
 
-    private static void toggleRecording(Minecraft client) {
+    private static void toggleRecording(MinecraftClient client) {
         if (!recording) {
             try {
                 Path dir = FabricLoader.getInstance().getConfigDir();
@@ -80,14 +80,14 @@ public class CombatRecorderMod implements ClientModInitializer {
                 hasPrevRot = false;
                 prevSwingTime = 0;
                 if (client.player != null) {
-                    client.player.displayClientMessage(
-                            Component.literal("Запись боя ON: " + currentLogPath.getFileName()), true);
+                    client.player.sendMessage(
+                            Text.literal("Запись боя ON: " + currentLogPath.getFileName()), true);
                 }
             } catch (IOException e) {
                 recording = false;
                 if (client.player != null) {
-                    client.player.displayClientMessage(
-                            Component.literal("Ошибка старта записи: " + e.getMessage()), true);
+                    client.player.sendMessage(
+                            Text.literal("Ошибка старта записи: " + e.getMessage()), true);
                 }
             }
         } else {
@@ -95,7 +95,7 @@ public class CombatRecorderMod implements ClientModInitializer {
         }
     }
 
-    private static void stopRecording(Minecraft client) {
+    private static void stopRecording(MinecraftClient client) {
         recording = false;
         if (writer != null) {
             try {
@@ -107,52 +107,52 @@ public class CombatRecorderMod implements ClientModInitializer {
         }
         if (client.player != null) {
             String name = currentLogPath != null ? currentLogPath.getFileName().toString() : "log";
-            client.player.displayClientMessage(Component.literal("Запись боя OFF (" + name + ")"), true);
+            client.player.sendMessage(Text.literal("Запись боя OFF (" + name + ")"), true);
         }
     }
 
-    private static void recordTick(Minecraft client, Player player) {
+    private static void recordTick(MinecraftClient client, PlayerEntity player) {
         if (writer == null) return;
 
-        float yaw = player.getYRot();
-        float pitch = player.getXRot();
-        float dYaw = hasPrevRot ? Mth.wrapDegrees(yaw - prevYaw) : 0.0F;
+        float yaw = player.getYaw();
+        float pitch = player.getPitch();
+        float dYaw = hasPrevRot ? MathHelper.wrapDegrees(yaw - prevYaw) : 0.0F;
         float dPitch = hasPrevRot ? (pitch - prevPitch) : 0.0F;
         prevYaw = yaw;
         prevPitch = pitch;
         hasPrevRot = true;
 
-        boolean attackStarted = player.swingTime > 0 && prevSwingTime == 0;
-        prevSwingTime = player.swingTime;
+        boolean attackStarted = player.handSwingTicks > 0 && prevSwingTime == 0;
+        prevSwingTime = player.handSwingTicks;
 
         String hitType = "NONE";
         double targetDist = -1.0;
         boolean targetLiving = false;
-        if (client.hitResult != null) {
-            hitType = client.hitResult.getType().name();
-            if (client.hitResult.getType() == HitResult.Type.ENTITY
-                    && client.hitResult instanceof EntityHitResult ehr) {
+        if (client.crosshairTarget != null) {
+            hitType = client.crosshairTarget.getType().name();
+            if (client.crosshairTarget.getType() == HitResult.Type.ENTITY
+                    && client.crosshairTarget instanceof EntityHitResult ehr) {
                 Entity e = ehr.getEntity();
-                targetDist = Math.sqrt(player.distanceToSqr(e));
+                targetDist = Math.sqrt(player.squaredDistanceTo(e));
                 targetLiving = e instanceof LivingEntity;
             }
         }
 
         List<String> keys = new ArrayList<>();
         if (client.options != null) {
-            addIfDown(keys, "W", client.options.keyUp);
-            addIfDown(keys, "S", client.options.keyDown);
-            addIfDown(keys, "A", client.options.keyLeft);
-            addIfDown(keys, "D", client.options.keyRight);
-            addIfDown(keys, "JUMP", client.options.keyJump);
-            addIfDown(keys, "SPRINT", client.options.keySprint);
-            addIfDown(keys, "ATTACK", client.options.keyAttack);
-            addIfDown(keys, "USE", client.options.keyUse);
+            addIfDown(keys, "W", client.options.forwardKey);
+            addIfDown(keys, "S", client.options.backKey);
+            addIfDown(keys, "A", client.options.leftKey);
+            addIfDown(keys, "D", client.options.rightKey);
+            addIfDown(keys, "JUMP", client.options.jumpKey);
+            addIfDown(keys, "SPRINT", client.options.sprintKey);
+            addIfDown(keys, "ATTACK", client.options.attackKey);
+            addIfDown(keys, "USE", client.options.useKey);
         }
 
-        String itemId = player.getMainHandItem().isEmpty()
+        String itemId = player.getMainHandStack().isEmpty()
                 ? "air"
-                : player.getMainHandItem().getItem().toString().toLowerCase(Locale.ROOT);
+                : player.getMainHandStack().getItem().toString().toLowerCase(Locale.ROOT);
 
         StringBuilder sb = new StringBuilder(256);
         sb.append("{\"t\":").append(tickCounter++)
@@ -160,11 +160,11 @@ public class CombatRecorderMod implements ClientModInitializer {
                 .append(",\"pitch\":").append(fmt(pitch))
                 .append(",\"dyaw\":").append(fmt(dYaw))
                 .append(",\"dpitch\":").append(fmt(dPitch))
-                .append(",\"vy\":").append(fmt(player.getDeltaMovement().y))
-                .append(",\"ground\":").append(player.onGround())
+                .append(",\"vy\":").append(fmt(player.getVelocity().y))
+                .append(",\"ground\":").append(player.isOnGround())
                 .append(",\"fall\":").append(fmt(player.fallDistance))
                 .append(",\"sprint\":").append(player.isSprinting())
-                .append(",\"strength\":").append(fmt(player.getAttackStrengthScale(1.0F)))
+                .append(",\"strength\":").append(fmt(player.getAttackCooldownProgress(1.0F)))
                 .append(",\"swing\":").append(attackStarted)
                 .append(",\"hit\":\"").append(hitType).append('"')
                 .append(",\"living\":").append(targetLiving)
@@ -183,8 +183,8 @@ public class CombatRecorderMod implements ClientModInitializer {
         }
     }
 
-    private static void addIfDown(List<String> out, String label, KeyMapping mapping) {
-        if (mapping != null && mapping.isDown()) {
+    private static void addIfDown(List<String> out, String label, KeyBinding mapping) {
+        if (mapping != null && mapping.isPressed()) {
             out.add(label);
         }
     }
